@@ -1,0 +1,21 @@
+### Build + load v1.1.0
+### Start a probe hitting the ingress every 100ms (records any non-200)
+### Rolling update 1.0.0 -> 1.1.0
+deployment.apps/pulseops patched
+deployment.apps/pulseops annotated
+deployment "pulseops" successfully rolled out
+versions served by 10 requests:
+     10 "version":"1.1.0"
+deployment.apps/pulseops 
+REVISION  CHANGE-CAUSE
+4         <none>
+7         <none>
+8         upgrade to 1.1.0
+
+### Rollback
+Warning: resource deployments/pulseops was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/pulseops rolled back
+deployment "pulseops" successfully rolled out
+versions served by 10 requests:
+     10 "version":"1.0.0"
+### Zero failed requests during update + rollback

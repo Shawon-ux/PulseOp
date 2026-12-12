@@ -15,7 +15,7 @@ Docker → GitHub Actions CI/CD → Terraform (AWS EC2) → Kubernetes (kind) �
 | `system_health.sh` (shellcheck clean, run on Ubuntu 24.04) | ✅ run |
 | Terraform: `fmt` + `validate` (both stacks) | ✅ run — ⚠️ `plan`/`apply` need AWS credentials, not run |
 | GitHub Actions: `actionlint` clean | ✅ — ⚠️ workflows never ran on GitHub, AWS OIDC role not created |
-| Kubernetes manifests: `kustomize build` + `kubeconform -strict` (8 resources valid) | ✅ — ⚠️ not applied to a live cluster; rollout/rollback transcript still has to be captured (see [Kubernetes](#4-kubernetes-kind)) |
+| Kubernetes manifests: `kustomize build` + `kubeconform -strict` (8 resources valid) | ✅ applied to a live kind cluster (2/2 pods ready, HPA reading CPU); rolling update + rollback run with 0 failed requests — transcript in [`docs/rollout-demo.txt`](docs/rollout-demo.txt) |
 | cAdvisor per-container metrics | ⚠️ does **not** work on my Docker Desktop (containerd image store). Works on Linux/EC2. See [Known limitations](#known-limitations) |
 
 ---
@@ -189,6 +189,11 @@ terraform destroy -var-file=envs/staging.tfvars
 # cluster with ingress ports mapped to localhost:8081/8443
 kind create cluster --config k8s/kind-config.yaml
 kubectl apply -f https://kind.sigs.k8s.io/examples/ingress/deploy-ingress-nginx.yaml
+# the current upstream manifest no longer pins the controller to the port-mapped node; pin it and bind host ports 80/443:
+kubectl -n ingress-nginx patch deploy ingress-nginx-controller --type=json -p='[
+  {"op":"add","path":"/spec/template/spec/nodeSelector/ingress-ready","value":"true"},
+  {"op":"add","path":"/spec/template/spec/containers/0/ports/0/hostPort","value":80},
+  {"op":"add","path":"/spec/template/spec/containers/0/ports/1/hostPort","value":443}]'
 # HPA needs metrics-server (kind's kubelet certs are self-signed):
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
 kubectl -n kube-system patch deploy metrics-server --type=json \
@@ -216,21 +221,41 @@ What's in `k8s/`: `Deployment` (2 replicas, `RollingUpdate` with `maxUnavailable
 
 ### Zero-downtime rolling update and rollback
 
-⚠️ **I could not run this section** (creating a kind cluster was not possible in my session), so there is deliberately *no* fabricated output here. `k8s/demo-rollout.sh` automates it and prints the real transcript:
+✅ **Run on a local kind cluster.** `k8s/demo-rollout.sh` builds and loads `pulseops:1.1.0`, starts a probe curling the ingress every 100 ms, performs the update and the rollback below, and fails if the probe saw a single non-200:
 
 ```bash
 k8s/demo-rollout.sh | tee docs/rollout-demo.txt
 ```
 
-It builds and loads `pulseops:1.1.0`, starts a probe curling the ingress every 100 ms, then runs the commands below, and fails if the probe saw a single non-200:
+Real output (also saved in [`docs/rollout-demo.txt`](docs/rollout-demo.txt); the per-poll "Waiting for deployment..." lines are trimmed):
 
-```bash
-kubectl -n pulseops set image deployment/pulseops app=pulseops:1.1.0
-kubectl -n pulseops rollout status deployment/pulseops
-kubectl -n pulseops rollout history deployment/pulseops
-kubectl -n pulseops rollout undo deployment/pulseops          # rollback to the previous ReplicaSet
-kubectl -n pulseops rollout status deployment/pulseops
+```text
+### Build + load v1.1.0
+### Start a probe hitting the ingress every 100ms (records any non-200)
+### Rolling update 1.0.0 -> 1.1.0
+deployment.apps/pulseops patched
+deployment.apps/pulseops annotated
+deployment "pulseops" successfully rolled out
+versions served by 10 requests:
+     10 "version":"1.1.0"
+deployment.apps/pulseops 
+REVISION  CHANGE-CAUSE
+4         <none>
+7         <none>
+8         upgrade to 1.1.0
+
+### Rollback
+Warning: resource deployments/pulseops was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/pulseops rolled back
+deployment "pulseops" successfully rolled out
+versions served by 10 requests:
+     10 "version":"1.0.0"
+### Zero failed requests during update + rollback
 ```
+
+The commands it runs: `kubectl patch` (image + `APP_VERSION` in one change, so exactly one new revision), `kubectl rollout status`, `kubectl rollout history`, `kubectl rollout undo`.
+The script waits ~10 s after each rollout and samples 10 requests, because the old pod keeps serving during its `preStop` drain and a single request right after `rollout status` can still hit it.
+
 Why it is zero-downtime: `maxUnavailable: 0` keeps both old pods until a new pod passes readiness; `preStop: sleep 5` + the 503-on-SIGTERM readiness give the Service time to drop the pod; the app drains in-flight requests; the PDB protects against concurrent node drains.
 
 ### How this would change on EKS
@@ -433,7 +458,7 @@ The monitoring stack runs locally in this task; on AWS I'd use Amazon Managed Pr
 
 ## What I would improve with more time
 
-1. Run everything for real and attach evidence: `terraform plan/apply` output, a successful and a failed (auto-rolled-back) pipeline run, the kind rollout/rollback transcript.
+1. Run everything for real and attach evidence: `terraform plan/apply` output, a successful and a failed (auto-rolled-back) pipeline run.
 2. ALB + 2 instances in an ASG (or ECS Fargate) for real zero-downtime, HA deploys; TLS via ACM; WAF.
 3. Alertmanager with Slack/Discord routing and inhibition rules; SLO-based burn-rate alerts instead of simple thresholds; a runbook link in every alert annotation.
 4. Pin images by **digest** and keep them fresh with Renovate/Dependabot; Cosign signing + verification at admission; gitleaks + `terraform` security scanning (tfsec/checkov) in the PR pipeline.

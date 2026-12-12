@@ -6,6 +6,13 @@ set -euo pipefail
 
 NS=pulseops
 URL="${URL:-http://pulseops.localtest.me:8081/}"
+
+# Old pods keep serving during their preStop drain, so wait for them to go and sample several requests.
+show_versions() {
+  sleep 10
+  echo "versions served by 10 requests:"
+  for _ in $(seq 10); do curl -s "${URL}" | grep -o '"version":"[^"]*"'; done | sort | uniq -c
+}
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 echo "### Build + load v1.1.0"
@@ -26,17 +33,18 @@ trap 'kill ${probe} 2>/dev/null || true' EXIT
 rm -f /tmp/rollout-failures.txt
 
 echo "### Rolling update 1.0.0 -> 1.1.0"
-kubectl -n "${NS}" set image deployment/pulseops app=pulseops:1.1.0
-kubectl -n "${NS}" set env deployment/pulseops APP_VERSION=1.1.0
+# One patch (image + reported version) = exactly one new revision, so `rollout undo` returns to a clean 1.0.0.
+kubectl -n "${NS}" patch deployment/pulseops --type=strategic -p \
+  '{"spec":{"template":{"spec":{"containers":[{"name":"app","image":"pulseops:1.1.0","env":[{"name":"APP_VERSION","value":"1.1.0"}]}]}}}}'
 kubectl -n "${NS}" annotate deployment/pulseops kubernetes.io/change-cause="upgrade to 1.1.0" --overwrite
 kubectl -n "${NS}" rollout status deployment/pulseops --timeout=180s
-curl -s "${URL}"; echo
+show_versions
 kubectl -n "${NS}" rollout history deployment/pulseops
 
 echo "### Rollback"
 kubectl -n "${NS}" rollout undo deployment/pulseops
 kubectl -n "${NS}" rollout status deployment/pulseops --timeout=180s
-curl -s "${URL}"; echo
+show_versions
 
 kill ${probe} 2>/dev/null || true
 if [ -s /tmp/rollout-failures.txt ]; then
