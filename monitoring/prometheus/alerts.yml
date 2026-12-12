@@ -1,0 +1,62 @@
+# Alert rules. Each threshold and `for` duration is justified in README ("Alerting").
+groups:
+  - name: pulseops
+    rules:
+      - alert: AppInstanceDown
+        expr: up{job="app"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "App instance {{ $labels.instance }} is down"
+          description: "Prometheus could not scrape /metrics for more than 1 minute."
+
+      - alert: AppHighErrorRate
+        expr: |
+          sum(rate(http_request_errors_total[5m]))
+            / clamp_min(sum(rate(http_requests_total[5m])), 1e-9) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 5% of requests are failing with 5xx"
+          description: "Error ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: AppHighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "p95 latency above 500ms"
+          description: "p95 latency is {{ $value | humanizeDuration }}."
+
+  - name: host
+    rules:
+      - alert: HostDiskUsageHigh
+        expr: |
+          100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}
+                     / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"}) > 80
+          unless on(instance, device, mountpoint) node_filesystem_readonly == 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is above 80% full"
+          description: "Usage is {{ $value | printf \"%.1f\" }}%."
+
+      - alert: HostHighCpu
+        expr: 100 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100 > 90
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Host CPU above 90% for 15 minutes"
+
+  - name: containers
+    rules:
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          100 * container_memory_working_set_bytes{container_label_com_docker_compose_service!=""}
+              / (container_spec_memory_limit_bytes{container_label_com_docker_compose_service!=""} > 0) > 90
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Container {{ $labels.container_label_com_docker_compose_service }} is using >90% of its memory limit"
+          description: "At {{ $value | printf \"%.1f\" }}% it is at risk of being OOM-killed."

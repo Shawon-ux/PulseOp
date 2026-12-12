@@ -1,0 +1,72 @@
+#!/bin/bash
+# First-boot bootstrap: install Docker, drop the deploy helper, start the app.
+set -euo pipefail
+exec > >(tee -a /var/log/user-data.log) 2>&1
+
+dnf install -y docker
+systemctl enable --now docker
+
+install -d -m 0755 /var/lib/pulseops
+
+# deploy.sh is used by first boot AND by the CD pipeline (through SSM). It starts the given image,
+# smoke-tests /health and restores the previous image if the new one is unhealthy.
+cat >/usr/local/bin/deploy.sh <<'DEPLOY'
+#!/bin/bash
+set -euo pipefail
+IMAGE="$${1:?usage: deploy.sh <image-uri>}"
+REGION="${region}"
+REGISTRY="${ecr_registry}"
+PORT="${app_port}"
+STATE=/var/lib/pulseops/current_image
+PREVIOUS=""
+[ -f "$STATE" ] && PREVIOUS="$(cat "$STATE")"
+
+run_container() {
+  docker rm -f app >/dev/null 2>&1 || true
+  docker run -d --name app --restart unless-stopped \
+    -p "$PORT:8080" \
+    -e APP_ENV="${environment}" -e LOG_LEVEL=info \
+    --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --memory 256m --cpus 0.8 \
+    --log-driver awslogs \
+    --log-opt awslogs-region="$REGION" \
+    --log-opt awslogs-group="${log_group}" \
+    --log-opt awslogs-stream="$(hostname)/app" \
+    "$1" >/dev/null
+}
+
+smoke_test() {
+  for _ in $(seq 1 30); do
+    if curl -fsS -m 3 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+aws_login() {
+  # aws cli v2 ships with AL2023; credentials come from the instance profile.
+  aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY"
+}
+
+aws_login
+docker pull "$IMAGE"
+run_container "$IMAGE"
+
+if smoke_test; then
+  echo "$IMAGE" >"$STATE"
+  echo "deploy ok: $IMAGE"
+  exit 0
+fi
+
+echo "smoke test FAILED for $IMAGE" >&2
+if [ -n "$PREVIOUS" ]; then
+  echo "rolling back to $PREVIOUS" >&2
+  run_container "$PREVIOUS"
+  smoke_test && echo "rollback ok: $PREVIOUS" >&2 || echo "rollback ALSO unhealthy" >&2
+fi
+exit 1
+DEPLOY
+chmod 0755 /usr/local/bin/deploy.sh
+
+# Best effort: the ECR repo is empty on the very first apply; CD deploys the first real image.
+/usr/local/bin/deploy.sh "${ecr_registry}/${ecr_repo}:${image_tag}" || echo "initial deploy skipped (no image yet)"

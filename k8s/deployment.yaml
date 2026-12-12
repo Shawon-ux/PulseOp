@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pulseops
+  namespace: pulseops
+  labels: { app: pulseops }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels: { app: pulseops }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0 # never remove a ready pod before its replacement is ready => zero downtime
+  template:
+    metadata:
+      labels: { app: pulseops }
+    spec:
+      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: pulseops:1.0.0
+          imagePullPolicy: IfNotPresent # image is loaded into kind; use a registry + tag/digest in real clusters
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef: { name: pulseops-config }
+          env:
+            - name: APP_VERSION
+              value: "1.0.0" # kept in sync with the image tag by `kubectl set image` demo / CI
+            - name: APP_API_KEY # demo of secret injection; the app does not use it yet
+              valueFrom:
+                secretKeyRef: { name: pulseops-secret, key: APP_API_KEY }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 15
+          lifecycle:
+            preStop:
+              # Give the Service/Ingress time to stop routing to this pod before SIGTERM arrives.
+              exec: { command: ["/bin/sh", "-c", "sleep 5"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }

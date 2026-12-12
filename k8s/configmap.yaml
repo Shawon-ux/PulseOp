@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulseops-config
+  namespace: pulseops
+data:
+  PORT: "8080"
+  LOG_LEVEL: "info"
+  APP_ENV: "kubernetes"

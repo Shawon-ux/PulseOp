@@ -1,0 +1,11 @@
+.env
+node_modules/
+coverage/
+health_log.txt*
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfplan
+terraform/**/backend.hcl
+k8s/secret.env
+.DS_Store

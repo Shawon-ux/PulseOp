@@ -1,0 +1,16 @@
+[Unit]
+Description=Host health check (system_health.sh)
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Exit codes 1 (warning) and 2 (critical) are meaningful results, not unit failures.
+SuccessExitStatus=1 2
+EnvironmentFile=-/etc/default/system-health
+ExecStart=/usr/local/bin/system_health.sh --log-file /var/log/system_health/health_log.txt
+LogsDirectory=system_health
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/log/system_health

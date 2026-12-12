@@ -1,0 +1,63 @@
+// Grafana Alloy: discover Docker containers, tail their logs, parse the app's JSON, ship to Loki.
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  // Low-cardinality labels only: container, compose service, compose project.
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+  // Only collect compose-managed containers.
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = ""
+    action        = "drop"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.process.pipeline.receiver]
+}
+
+loki.process "pipeline" {
+  // Only the app emits our JSON schema. Other containers keep their raw lines.
+  stage.match {
+    selector = "{service=\"app\"}"
+
+    stage.json {
+      expressions = { level = "level", path = "path", method = "method", status = "status" }
+    }
+
+    // `level` is the ONLY parsed field promoted to a label (4 possible values).
+    stage.labels {
+      values = { level = "" }
+    }
+
+    // path / method / status / duration_ms stay in the log line and are filtered at query time
+    // with `| json | path="/health"`. They are NOT labels: path (and status) can be high cardinality.
+  }
+
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

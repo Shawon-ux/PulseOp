@@ -1,0 +1,22 @@
+{
+  "name": "pulseops",
+  "version": "1.0.0",
+  "description": "Small observable web service for the PulseOps DevOps assessment",
+  "private": true,
+  "main": "src/server.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test --test-reporter=spec test/*.test.js",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=80 test/*.test.js",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "prom-client": "15.1.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.17.0",
+    "eslint": "9.17.0",
+    "globals": "15.14.0"
+  }
+}
