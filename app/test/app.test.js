@@ -45,6 +45,14 @@ test('GET / returns greeting, status and version', async () => {
   });
 });
 
+test('GET / serves the HTML page to browsers and JSON when ?format=json', async () => {
+  const html = await fetch(`${base}/`, { headers: { Accept: 'text/html' } });
+  assert.match(html.headers.get('content-type'), /text\/html/);
+  assert.match(await html.text(), /PulseOps/);
+  const json = await fetch(`${base}/?format=json`, { headers: { Accept: 'text/html' } });
+  assert.equal((await json.json()).status, 'running');
+});
+
 test('GET /health returns 200 ok', async () => {
   const res = await fetch(`${base}/health`);
   assert.equal(res.status, 200);

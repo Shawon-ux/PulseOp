@@ -2,6 +2,7 @@
 
 const http = require('node:http');
 const { createMetrics } = require('./metrics');
+const { renderHome } = require('./ui');
 
 const KNOWN_ROUTES = new Set(['/', '/health', '/metrics', '/simulate-error']);
 
@@ -44,12 +45,18 @@ function createApp({ config, logger }) {
     if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' });
 
     switch (path) {
-      case '/':
+      case '/': {
+        // Browsers get the landing page; API clients (curl, probes) keep getting the JSON contract.
+        const wantsHtml = (req.headers.accept || '').includes('text/html');
+        if (wantsHtml && new URL(req.url, 'http://localhost').searchParams.get('format') !== 'json') {
+          return send(res, 200, renderHome(config), 'text/html; charset=utf-8');
+        }
         return send(res, 200, {
           message: 'Hello from DevOps Task!',
           status: 'running',
           version: config.version,
         });
+      }
       case '/health':
         // Readiness flips to 503 as soon as SIGTERM is received so load balancers drain us.
         return state.shuttingDown
