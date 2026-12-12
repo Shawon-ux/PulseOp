@@ -20,6 +20,8 @@ env:
 
 jobs:
   build-scan-push:
+    # Skipped until the AWS setup exists (set the ECR_REPOSITORY repo variable to enable deploys).
+    if: ${{ vars.ECR_REPOSITORY != '' }}
     runs-on: ubuntu-latest
     outputs:
       image: ${{ steps.image.outputs.image }}
@@ -90,6 +92,7 @@ jobs:
 
   deploy:
     needs: build-scan-push
+    if: ${{ vars.ECR_REPOSITORY != '' }}
     runs-on: ubuntu-latest
     environment: production # add required reviewers here for a manual approval gate
     steps:
