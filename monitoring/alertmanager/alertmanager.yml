@@ -1,0 +1,30 @@
+# Alert routing. The webhook URL is never stored here: the container entrypoint writes it from the
+# ALERT_WEBHOOK_URL environment variable into /tmp/webhook_url and Alertmanager reads it via api_url_file.
+# Works with Slack incoming webhooks and with Discord webhooks (append /slack to the Discord URL).
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: chat
+  group_by: [alertname, severity]
+  group_wait: 30s        # batch alerts that fire together
+  group_interval: 5m
+  repeat_interval: 4h    # re-notify about a still-firing alert
+  routes:
+    - matchers: [severity="critical"]
+      receiver: chat
+      repeat_interval: 1h
+
+receivers:
+  - name: chat
+    slack_configs:
+      - api_url_file: /tmp/webhook_url
+        send_resolved: true
+        title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'
+        text: '{{ range .Alerts }}{{ .Annotations.summary }}{{ "\n" }}{{ end }}'
+
+inhibit_rules:
+  # If an instance is down, don't also page for its high error rate.
+  - source_matchers: [alertname="AppInstanceDown"]
+    target_matchers: [alertname="AppHighErrorRate"]
+    equal: [instance]

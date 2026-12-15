@@ -102,6 +102,26 @@ services:
       resources:
         limits: { cpus: "0.50", memory: 256M }
 
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    restart: unless-stopped
+    # Writes the webhook URL (from env, never from git) to a file, then starts Alertmanager.
+    # Without ALERT_WEBHOOK_URL a harmless placeholder is used, so alerts still show in the Alertmanager UI/API.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "$${ALERT_WEBHOOK_URL:-http://127.0.0.1:9/disabled}" > /tmp/webhook_url
+        exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager
+    environment:
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    networks: [monitoring]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64M }
+
   grafana:
     image: grafana/grafana:11.4.0
     restart: unless-stopped
@@ -133,3 +153,4 @@ volumes:
   loki-data:
   alloy-data:
   grafana-data:
+  alertmanager-data:
