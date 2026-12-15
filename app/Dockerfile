@@ -21,7 +21,7 @@ LABEL org.opencontainers.image.title="pulseops" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.source="https://github.com/OWNER/pulseops" \
+      org.opencontainers.image.source="https://github.com/Shawon-ux/PulseOp" \
       org.opencontainers.image.licenses="MIT"
 
 ENV NODE_ENV=production \

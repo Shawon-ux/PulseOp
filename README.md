@@ -452,7 +452,7 @@ The monitoring stack runs locally in this task; on AWS I'd use Amazon Managed Pr
   (`failed to identify the read-write layer ID`), so per-container series have no compose-service label and the *Containers* dashboard and the `ContainerMemoryNearLimit` alert have no data **on that setup**.
   I verified the cause in cAdvisor's logs and also tried a newer cAdvisor (0.52.1) — same result. It works on a normal Linux Docker host (and therefore on the EC2 target) and on Docker Desktop with *Settings → General → "Use containerd for pulling and storing images"* disabled — I did **not** test that, to avoid changing your Docker setup and wiping images.
   The panel queries are syntactically valid PromQL (they execute against Prometheus and return an empty result here).
-* Terraform plan/apply, GitHub workflow runs, and the Kubernetes live demo were not executed (see top table).
+* Terraform plan/apply and GitHub workflow runs were not executed (no AWS account in this session; see top table). The Kubernetes rollout/rollback demo was run on kind ([`docs/rollout-demo.txt`](docs/rollout-demo.txt)).
 * Single EC2 instance: no HA, brief interruption during a deploy.
 * No TLS on the EC2 endpoint, no Alertmanager, no tracing.
 
