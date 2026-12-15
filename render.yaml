@@ -1,0 +1,15 @@
+# Render Blueprint: deploys the app as a Docker web service (demo only; the assessment's real target is EC2).
+services:
+  - type: web
+    name: pulseops
+    runtime: docker
+    rootDir: app
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: render
+      - key: LOG_LEVEL
+        value: info
+      # PORT is injected by Render; the app reads it from the environment.
