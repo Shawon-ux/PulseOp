@@ -1,0 +1,7 @@
+---
+- name: Harden servers and install the health check
+  hosts: pulseops
+  become: true
+  roles:
+    - hardening
+    - health_script

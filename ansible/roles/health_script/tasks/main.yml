@@ -1,0 +1,21 @@
+---
+- name: Install system_health.sh
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/system_health.sh"
+    dest: /usr/local/bin/system_health.sh
+    mode: "0755"
+
+- name: Install systemd service and timer (runs every 5 minutes)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/systemd/{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop: [system-health.service, system-health.timer]
+  notify: Reload systemd
+
+- name: Enable the timer
+  ansible.builtin.systemd:
+    name: system-health.timer
+    enabled: true
+    state: started
+    daemon_reload: true
