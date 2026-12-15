@@ -1,0 +1,21 @@
+# Monitoring on the Kubernetes cluster (bonus). Install:
+#   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+#   kubectl create ns monitoring
+#   kubectl -n monitoring create secret generic grafana-admin --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -base64 18)"
+#   helm upgrade --install kps prometheus-community/kube-prometheus-stack -n monitoring -f k8s/monitoring/kube-prometheus-stack-values.yaml
+#   kubectl apply -f k8s/monitoring/servicemonitor.yaml
+# Written for a kind cluster; not executed in this repo's verification (see README).
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    retentionSize: 2GB
+    serviceMonitorSelectorNilUsesHelmValues: false   # pick up ServiceMonitors from any namespace
+    resources:
+      limits: { cpu: 500m, memory: 1Gi }
+grafana:
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+alertmanager:
+  enabled: true

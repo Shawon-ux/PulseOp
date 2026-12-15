@@ -446,6 +446,18 @@ Single production instance, `us-east-1`, on-demand, 24×7, rough list prices (my
 Real production would add an ALB (≈ $18–25/month) and a second instance for HA (+ ≈ $15), taking it to roughly **$60–70/month**. The Free Tier covers `t3.micro`/`t2.micro` for 12 months on new accounts.
 The monitoring stack runs locally in this task; on AWS I'd use Amazon Managed Prometheus/Grafana or a second small instance (+ ≈ $10–15).
 
+## Bonus features
+
+| Bonus | Where | Status |
+|---|---|---|
+| Alertmanager with Slack/Discord routing | `monitoring/alertmanager/alertmanager.yml`, `alertmanager` service in `docker-compose.monitoring.yml` | Written, config parsed as YAML; not started. Set `ALERT_WEBHOOK_URL` in `.env` (Slack webhook, or a Discord webhook URL with `/slack` appended). The URL is written to a file at container start, so it is never committed. Critical alerts repeat hourly, others every 4h; `AppInstanceDown` suppresses `AppHighErrorRate`. |
+| Alerts from `system_health.sh` to a webhook | `HEALTH_WEBHOOK_URL` env var in `scripts/system_health.sh` | Implemented (URL from environment only; sent only when status is not healthy). |
+| Image signing and SBOM | `deploy.yml`: keyless `cosign sign` on the pushed digest, SPDX SBOM artifact, plus buildx provenance/SBOM attestations | Written; runs only once the AWS variables exist. |
+| Helm chart with staging/production values | `helm/pulseops/` (`values-staging.yaml`, `values-production.yaml`) | Written; `helm lint`/`template` for both environments run in the PR workflow. Install: `helm upgrade --install pulseops helm/pulseops -n pulseops -f helm/pulseops/values-staging.yaml`. The Secret must already exist (`existingSecret`). |
+| Monitoring on Kubernetes | `k8s/monitoring/kube-prometheus-stack-values.yaml`, `servicemonitor.yaml` | Written; install commands are in the file header. Not run. |
+| Ansible hardening + health script | `ansible/` (`ansible-playbook -i inventory.ini site.yml`) | Written; `ansible-lint` runs in the PR workflow. Disables SSH passwords/root login (validated with `sshd -t`), fail2ban, unattended upgrades, sysctl hardening, installs the health script and its systemd timer. |
+| Tracing (OpenTelemetry + Tempo) | not implemented | Would need app instrumentation and a Tempo service; left out. |
+
 ## Known limitations
 
 * **cAdvisor on Docker Desktop with the containerd image store** (`docker info` → `driver-type: io.containerd.snapshotter.v1`) cannot map containers to their read-write layer
@@ -454,7 +466,8 @@ The monitoring stack runs locally in this task; on AWS I'd use Amazon Managed Pr
   The panel queries are syntactically valid PromQL (they execute against Prometheus and return an empty result here).
 * Terraform plan/apply and GitHub workflow runs were not executed (no AWS account in this session; see top table). The Kubernetes rollout/rollback demo was run on kind ([`docs/rollout-demo.txt`](docs/rollout-demo.txt)).
 * Single EC2 instance: no HA, brief interruption during a deploy.
-* No TLS on the EC2 endpoint, no Alertmanager, no tracing.
+* No TLS on the EC2 endpoint, no distributed tracing (OpenTelemetry/Tempo bonus not implemented).
+* The bonus items below (Alertmanager, Helm, Ansible, Cosign/SBOM, kube-prometheus-stack) were written and YAML/syntax-checked, but **not executed**: Docker, Helm and an AWS account were not available when I added them.
 
 ## What I would improve with more time
 
