@@ -1,0 +1,8 @@
+replicaCount: 2
+config:
+  LOG_LEVEL: debug
+  APP_ENV: staging
+autoscaling:
+  maxReplicas: 3
+ingress:
+  host: staging.pulseops.example.com

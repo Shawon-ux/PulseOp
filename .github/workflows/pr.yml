@@ -98,3 +98,22 @@ jobs:
           cp k8s/secret.env.example k8s/secret.env
           curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
           kubectl kustomize k8s | ./kubeconform -strict -summary -ignore-missing-schemas
+
+  validate-helm-ansible:
+    name: Helm & Ansible lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: helm lint + template (both environments)
+        run: |
+          for env in staging production; do
+            helm lint helm/pulseops -f helm/pulseops/values-$env.yaml
+            helm template pulseops helm/pulseops -f helm/pulseops/values-$env.yaml >/dev/null
+          done
+      - name: ansible-lint
+        run: |
+          pip install ansible ansible-lint
+          ansible-galaxy collection install ansible.posix
+          cd ansible && ansible-lint site.yml
+

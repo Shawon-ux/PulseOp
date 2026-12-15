@@ -1,0 +1,19 @@
+replicaCount: 3
+config:
+  LOG_LEVEL: info
+  APP_ENV: production
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 256Mi }
+autoscaling:
+  minReplicas: 3
+  maxReplicas: 10
+pdb:
+  minAvailable: 2
+ingress:
+  host: pulseops.example.com
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  tls:
+    - secretName: pulseops-tls
+      hosts: [pulseops.example.com]

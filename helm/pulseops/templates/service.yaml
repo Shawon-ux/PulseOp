@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "pulseops.fullname" . }}
+  labels: {{- include "pulseops.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ include "pulseops.fullname" . }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

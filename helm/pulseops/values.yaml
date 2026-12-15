@@ -1,0 +1,36 @@
+# Defaults; override per environment with -f values-staging.yaml / values-production.yaml
+replicaCount: 2
+
+image:
+  repository: pulseops
+  tag: ""            # defaults to .Chart.appVersion; in CI pass the immutable "<semver>-<sha8>" tag
+  pullPolicy: IfNotPresent
+
+config:               # rendered into a ConfigMap
+  PORT: "8080"
+  LOG_LEVEL: info
+  APP_ENV: kubernetes
+
+# Name of a pre-existing Secret holding APP_API_KEY (created out-of-band: sealed-secrets / External Secrets / kubectl).
+# The chart never contains secret values.
+existingSecret: pulseops-secret
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { cpu: 250m, memory: 128Mi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+pdb:
+  minAvailable: 1
+
+ingress:
+  enabled: true
+  className: nginx
+  host: pulseops.localtest.me
+  annotations: {}
+  tls: []
