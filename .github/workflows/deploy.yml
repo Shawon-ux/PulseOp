@@ -86,6 +86,22 @@ jobs:
           cache-from: type=gha,scope=main
           cache-to: type=gha,mode=max,scope=main
 
+      # Supply chain: keyless signature (GitHub OIDC identity, recorded in the Rekor transparency log)
+      # on the immutable digest, plus a downloadable SPDX SBOM. Verify with:
+      #   cosign verify <image>@<digest> --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      #     --certificate-identity-regexp '^https://github.com/<owner>/<repo>/'
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign image with cosign (keyless)
+        env:
+          IMAGE_DIGEST_REF: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}@${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$IMAGE_DIGEST_REF"
+      - name: Generate SBOM (SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}@${{ steps.push.outputs.digest }}
+          format: spdx-json
+          artifact-name: sbom.spdx.json
+
       - name: Expose image reference
         id: image
         run: echo "image=${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.sha }}" >> "$GITHUB_OUTPUT"
