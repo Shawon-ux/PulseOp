@@ -1,5 +1,7 @@
 # PulseOps — build, ship, deploy and monitor a small web service
 
+Live demo of the app only (Render): https://pulseop.onrender.com — `/`, `/health`, `/metrics`. The real deployment target in this repo is EC2 via Terraform.
+
 A Node.js service taken from source to a containerized, scanned, deployable and observable state:
 Docker → GitHub Actions CI/CD → Terraform (AWS EC2) → Kubernetes (kind) → Prometheus/Grafana/Loki/Alloy → a production-safe health script.
 
@@ -9,7 +11,7 @@ Docker → GitHub Actions CI/CD → Terraform (AWS EC2) → Kubernetes (kind) �
 
 | Area | Status |
 |---|---|
-| App, unit tests (11 tests, 98.7% line coverage), lint | ✅ run |
+| App, unit tests (12 tests, 98.7% line coverage), lint | ✅ run |
 | Docker image build, non-root, healthcheck, compose with limits | ✅ run |
 | Monitoring stack (6 services), provisioned datasources/dashboards, Loki log parsing, 6 alert rules loaded | ✅ run |
 | `system_health.sh` (shellcheck clean, run on Ubuntu 24.04) | ✅ run |
@@ -372,7 +374,7 @@ Rationale: Loki indexes label sets, every distinct value combination is a new st
 | `ContainerMemoryNearLimit` (warning) | working set > **90%** of the container limit | 5m | OOM-kill happens at 100%; 90% for 5 m is early warning for a leak, not a spike. Uses working-set (what the OOM killer looks at), not RSS. |
 
 All six rules load and evaluate without error (checked via the Prometheus rules API). I did not wait out the 5-minute `for` windows to see one actually fire.
-No Alertmanager (bonus, not done) — alerts are visible in Prometheus/Grafana only.
+Alerts are evaluated by Prometheus and routed by Alertmanager (bonus, see [Bonus features](#bonus-features)); they are also visible in Prometheus/Grafana.
 
 ### Walkthrough: "An error spike appears on the Application dashboard. How do you find the cause?"
 1. **Confirm and scope it** on the Application dashboard: the *Error rate / ratio* panel shows when the spike started and how big it is. The *Requests by status code* and *Request rate by route* panels
@@ -450,7 +452,7 @@ The monitoring stack runs locally in this task; on AWS I'd use Amazon Managed Pr
 
 | Bonus | Where | Status |
 |---|---|---|
-| Alertmanager with Slack/Discord routing | `monitoring/alertmanager/alertmanager.yml`, `alertmanager` service in `docker-compose.monitoring.yml` | Written, config parsed as YAML; not started. Set `ALERT_WEBHOOK_URL` in `.env` (Slack webhook, or a Discord webhook URL with `/slack` appended). The URL is written to a file at container start, so it is never committed. Critical alerts repeat hourly, others every 4h; `AppInstanceDown` suppresses `AppHighErrorRate`. |
+| Alertmanager with Slack/Discord routing | `monitoring/alertmanager/alertmanager.yml`, `alertmanager` service in `docker-compose.monitoring.yml` | Runs in the compose stack (Prometheus lists it as an active alertmanager, target up); webhook delivery not tested. Set `ALERT_WEBHOOK_URL` in `.env` (Slack webhook, or a Discord webhook URL with `/slack` appended). The URL is written to a file at container start, so it is never committed. Critical alerts repeat hourly, others every 4h; `AppInstanceDown` suppresses `AppHighErrorRate`. |
 | Alerts from `system_health.sh` to a webhook | `HEALTH_WEBHOOK_URL` env var in `scripts/system_health.sh` | Implemented (URL from environment only; sent only when status is not healthy). |
 | Image signing and SBOM | `deploy.yml`: keyless `cosign sign` on the pushed digest, SPDX SBOM artifact, plus buildx provenance/SBOM attestations | Written; runs only once the AWS variables exist. |
 | Helm chart with staging/production values | `helm/pulseops/` (`values-staging.yaml`, `values-production.yaml`) | Written; `helm lint`/`template` for both environments run in the PR workflow. Install: `helm upgrade --install pulseops helm/pulseops -n pulseops -f helm/pulseops/values-staging.yaml`. The Secret must already exist (`existingSecret`). |
@@ -467,13 +469,13 @@ The monitoring stack runs locally in this task; on AWS I'd use Amazon Managed Pr
 * Terraform plan/apply and GitHub workflow runs were not executed (no AWS account in this session; see top table). The Kubernetes rollout/rollback demo was run on kind ([`docs/rollout-demo.txt`](docs/rollout-demo.txt)).
 * Single EC2 instance: no HA, brief interruption during a deploy.
 * No TLS on the EC2 endpoint, no distributed tracing (OpenTelemetry/Tempo bonus not implemented).
-* The bonus items below (Alertmanager, Helm, Ansible, Cosign/SBOM, kube-prometheus-stack) were written and YAML/syntax-checked, but **not executed**: Docker, Helm and an AWS account were not available when I added them.
+* Of the bonus items below, only Alertmanager was run (it starts, Prometheus reports it as an active alertmanager and its scrape target is up; no real webhook was configured, so no notification was delivered). Helm, Ansible, Cosign/SBOM and kube-prometheus-stack were written and YAML-checked but **not executed**: Helm, Ansible and an AWS account were not available.
 
 ## What I would improve with more time
 
 1. Run everything for real and attach evidence: `terraform plan/apply` output, a successful and a failed (auto-rolled-back) pipeline run.
 2. ALB + 2 instances in an ASG (or ECS Fargate) for real zero-downtime, HA deploys; TLS via ACM; WAF.
-3. Alertmanager with Slack/Discord routing and inhibition rules; SLO-based burn-rate alerts instead of simple thresholds; a runbook link in every alert annotation.
+3. SLO-based burn-rate alerts instead of simple thresholds; a runbook link in every alert annotation; test the Alertmanager Slack/Discord route end to end with a real webhook.
 4. Pin images by **digest** and keep them fresh with Renovate/Dependabot; Cosign signing + verification at admission; gitleaks + `terraform` security scanning (tfsec/checkov) in the PR pipeline.
 5. Replace the Docker-socket mount with a read-only socket proxy or file-based log collection; evaluate rootless/capability-limited cAdvisor.
 6. Helm chart (staging/production values), kube-prometheus-stack on the cluster, OpenTelemetry tracing + Tempo, trace-ID in logs.
